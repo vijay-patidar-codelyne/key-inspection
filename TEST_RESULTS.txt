@@ -1,0 +1,20 @@
+KeyInspect AI v1.0.0 — validation summary
+
+Completed in authoring environment:
+- Python module compilation, JavaScript syntax validation.
+- Two automated pytest tests passed (vision unit test + end-to-end API integration with multiple assertions).
+- Real OCR and OpenCV processing of synthetic test fixtures:
+  Matching set: PASS
+  Profile mismatch: FAIL
+  Number mismatch: FAIL
+  Missing key: FAIL
+  No approved master in live mode: REVIEW
+  Approved synthetic master in isolated test database: PASS
+- Operator authentication, role restrictions, isolation of operator evidence, report CSV, demo/live history separation, admin operator creation and reference approval: passed API assertions.
+
+Not verified:
+- Browser UI end-to-end test: the sandbox browser blocked access to the local test server (ERR_BLOCKED_BY_ADMINISTRATOR). JavaScript syntax checked, but UI interaction and mobile camera have not been tested on a physical device.
+- Real manufactured locks/keys, measured tolerances, engraved number OCR, production throughput, defect-detection accuracy.
+- Windows/macOS installation and Docker image build were not run here.
+
+Do not deploy as an autonomous production release gate without actual sample validation and security review.

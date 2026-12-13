@@ -1,0 +1,13 @@
+services:
+  keyinspect:
+    build: .
+    ports:
+      - "127.0.0.1:${KEYINSPECT_PORT:-8000}:8000"
+    environment:
+      KEYINSPECT_SECURE_COOKIE: "${KEYINSPECT_SECURE_COOKIE:-0}"
+      KEYINSPECT_BOOTSTRAP_USERS: "${KEYINSPECT_BOOTSTRAP_USERS:-}"
+    volumes:
+      - keyinspect_data:/app/data
+    restart: unless-stopped
+volumes:
+  keyinspect_data:
