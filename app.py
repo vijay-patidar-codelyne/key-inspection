@@ -158,6 +158,9 @@ def number(v):
 def image(v):
     try:return decode(v)
     except ValueError as e:raise HTTPException(400,str(e))
+def image_payload(v):
+    if not isinstance(v,str): return ''
+    return v.split(',',1)[-1]
 @app.get('/api/masters')
 def masters(u=Depends(admin)):
     with db() as c:return [dict(r) for r in c.execute('SELECT number,approved_by,created FROM masters ORDER BY created DESC')]
@@ -196,8 +199,10 @@ def analyze(b,u):
         a=image(s['image']); ph=fingerprint(a)
         if ph in hashes:reviews.append('Duplicate photo detected: '+k)
         hashes.append(ph); photos[k]=a
-        close=image(s['number_image']) if s.get('number_image') else a
-        if s.get('number_image'):photos[k+'-number']=close
+        src=s.get('number_image')
+        if src and image_payload(src)==image_payload(s.get('image')): close=a
+        else: close=image(src) if src else a
+        if src: photos[k+'-number']=close
         manual=number(s.get('number')); info[k]={'captured':True,'missing':False,'manual':manual,'ocr_pending':True}
         if k!='lock':
             m,q=profile(a);info[k]['quality']=q

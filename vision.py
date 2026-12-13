@@ -1,7 +1,9 @@
 """Controlled 2-D visual comparison; not a key decoder or a functional lock test."""
 import os
 os.environ.setdefault("OMP_THREAD_LIMIT", "1")
-import base64, io, re, shutil, hashlib
+import base64, io, re, shutil, hashlib, threading
+from collections import OrderedDict
+from concurrent.futures import Future
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
@@ -28,7 +30,50 @@ def encode(a):
 
 def fingerprint(a): return hashlib.sha256(a.tobytes()).hexdigest()
 
+_cache_lock=threading.Lock()
+_ocr_cache=OrderedDict(); _profile_cache=OrderedDict()
+_ocr_flight={}; _profile_flight={}
+_TESS_VER=None
+_OCR_ALGO=('psm11','whitelist-AZ09-','clahe-2.0-8x8','upscale2-if-width-lt-1000','otsu','timeout-6','ambiguity-65-8')
+def _tess_version():
+    global _TESS_VER
+    if _TESS_VER is None:
+        try: _TESS_VER=str(pytesseract.get_tesseract_version())
+        except Exception: _TESS_VER='unknown'
+    return _TESS_VER
+def _lookup(cache,key):
+    if key not in cache: return None
+    cache.move_to_end(key); return cache[key]
+def _store(cache,key,value,limit):
+    cache[key]=value; cache.move_to_end(key)
+    while len(cache)>limit: cache.popitem(last=False)
+def _cached(cache,flight,key,limit,compute,copy,cacheable):
+    # One computation per distinct photo. Waiters share that result; a new photo still runs the full algorithm.
+    with _cache_lock:
+        hit=_lookup(cache,key)
+        if hit is not None: return copy(hit)
+        fut=flight.get(key)
+        if fut is None:
+            fut=Future(); flight[key]=fut; owner=True
+        else: owner=False
+    if not owner: return copy(fut.result())
+    try: value=compute()
+    except BaseException as exc:
+        fut.set_exception(exc)
+        with _cache_lock:
+            if flight.get(key) is fut: flight.pop(key,None)
+        raise
+    with _cache_lock:
+        if cacheable(value): _store(cache,key,value,limit)
+        if flight.get(key) is fut: flight.pop(key,None)
+    fut.set_result(value); return copy(value)
+def _copy_profile(pair):
+    mask,quality=pair
+    return (None if mask is None else mask.copy(), dict(quality))
 def profile(a):
+    digest=hashlib.sha256(a.tobytes()).hexdigest()
+    return _cached(_profile_cache,_profile_flight,('profile.v1',digest),32,lambda: _profile(a),_copy_profile,lambda v: True)
+def _profile(a):
     # Bright metal against matte dark background. The largest object must be centered and isolated.
     g=cv2.cvtColor(a,cv2.COLOR_BGR2GRAY)
     h,w=g.shape
@@ -62,6 +107,11 @@ def similarity(m1,m2):
 
 def read_number(a):
     if not shutil.which('tesseract') and pytesseract.pytesseract.tesseract_cmd=='tesseract': return {'number':'','confidence':0,'reason':'Tesseract OCR is not installed'}
+    digest=hashlib.sha256(a.tobytes()).hexdigest()
+    key=(digest,_tess_version(),_OCR_ALGO)
+    stable=lambda v: v.get('reason') not in ('OCR unavailable or timed out','Tesseract OCR is not installed')
+    return _cached(_ocr_cache,_ocr_flight,key,64,lambda: _read_number(a),dict,stable)
+def _read_number(a):
     g=cv2.cvtColor(a,cv2.COLOR_BGR2GRAY); g=cv2.createCLAHE(2.0,(8,8)).apply(g)
     if g.shape[1]<1000: g=cv2.resize(g,None,fx=2,fy=2,interpolation=cv2.INTER_CUBIC)
     candidates=[]
